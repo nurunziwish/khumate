@@ -18,7 +18,21 @@ function switchTab(tabName) {
       }
     }
   });
+
+  // 주소 해시에 현재 탭을 남김 (#matching / #chatting / #houserule). 뒤로가기 기록은 늘리지 않음
+  try {
+    if (location.hash !== '#' + tabName) history.replaceState(null, '', '#' + tabName);
+  } catch (e) { /* 일부 환경에서 history 사용 불가 → 무시 */ }
 }
+
+// 새로고침·직접 링크 진입 시 주소의 탭 복원, 주소를 수동으로 바꾸면 해당 탭으로 이동
+function restoreTabFromHash() {
+  const t = (location.hash || '').replace('#', '');
+  if (['matching', 'chatting', 'houserule'].includes(t)) switchTab(t);
+}
+window.addEventListener('hashchange', restoreTabFromHash);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restoreTabFromHash);
+else restoreTabFromHash();
 
 // ================= 2. 모달(팝업창) 제어 기능 =================
 function openFilterModal() {
@@ -605,8 +619,11 @@ function renderAiModal() {
   // 분석 때 없던 카드가 상위 목록에 들어온 경우 (예: 10명이던 목록에 11등이 추가)
   const addedCount = aiBatchRank ? cands.filter(x => !aiBatchRank.has(x.post.user_id)).length : 0;
   const allDone = n > 0 && !rankChanged && addedCount === 0 && cands.every(x => aiState(x.post.user_id, x.post) === 'done');
-  // 내 카드가 분석 뒤에 바뀌었으면 버튼 옆에 안내
-  const msgs = [rankChanged ? '⚠ 관련도 순서가 바뀌었어요' : '', addedCount ? `➕ 새 카드 ${addedCount}명이 추가됐어요` : ''].filter(Boolean);
+  // 카드 내용 지문으로 판단: 내 카드 내용이 바뀌었거나, 분석 대상 상대 카드 내용이 바뀐 경우 (수정 시각만 바뀐 것은 제외)
+  const myFpNow = myPost ? cardFingerprint(myPost) : null;
+  const myContentChanged = !!myFpNow && cands.some(x => { const r = aiByUid.get(x.post.user_id); return !!r && !!r.viewer_fp && r.viewer_fp !== myFpNow; });
+  const changedCards = cands.filter(x => { const r = aiByUid.get(x.post.user_id); return !!r && !!r.target_fp && r.target_fp !== cardFingerprint(x.post); }).length;
+  const msgs = [myContentChanged ? '⚠ 내 카드 내용이 바뀌었어요' : '', changedCards ? `⚠ 상대 카드 ${changedCards}명의 내용이 바뀌었어요` : '', rankChanged ? '⚠ 관련도 순서가 바뀌었어요' : '', addedCount ? `➕ 새 카드 ${addedCount}명이 추가됐어요` : ''].filter(Boolean);
   // 안내 문구: 버튼 왼쪽 흰 줄에 한 줄씩 (왼쪽 정렬)
   const notesEl = document.getElementById('ai-notes');
   if (notesEl) notesEl.innerHTML = msgs.map(m => `<p class="text-xs font-bold text-rose-600 leading-snug">${m}</p>`).join('');
