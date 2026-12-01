@@ -146,17 +146,33 @@ async function renderInbox() {
   try {
     const convs = await fetchInbox(currentUser.id);
     // 나에게 온 룸메 신청이 대기 중인 상대 (그 채팅방을 따로 표시)
-    const incoming = new Set((await fetchMyRequests(currentUser.id).catch(() => []))
-      .filter(r => r.status === 'pending' && r.to_id === currentUser.id).map(r => r.from_id));
+    const allReqs = await fetchMyRequests(currentUser.id).catch(() => []);
+    const pendingReqs = allReqs.filter(r => r.status === 'pending');
+    const incoming = new Set(pendingReqs.filter(r => r.to_id === currentUser.id).map(r => r.from_id));   // 나에게 온 신청
+    const outgoing = new Set(pendingReqs.filter(r => r.from_id === currentUser.id).map(r => r.to_id));   // 내가 보낸 신청
+    // 룸메 확정(accepted)된 상대: 어느 방향으로 보냈든 상대 id만 꺼냄
+    const confirmed = new Set(allReqs.filter(r => r.status === 'accepted')
+      .map(r => r.from_id === currentUser.id ? r.to_id : r.from_id));
     if (!convs.length) { list.innerHTML = '<p class="text-center text-sm text-slate-400 py-10">아직 주고받은 쪽지가 없어요.<br>룸메 글의 답안 보기에서 쪽지를 보내 보세요.</p>'; return; }
     list.innerHTML = convs.map(c => {
       const mine = c.last.from_id === currentUser.id;
       const preview = (mine ? '나: ' : '') + c.last.body;
-      const isIncoming = incoming.has(c.peer);
+      const isConfirmed = confirmed.has(c.peer);   // 룸메 확정: 가장 눈에 띄게
+      const isIncoming = !isConfirmed && incoming.has(c.peer);
+      const isOutgoing = !isConfirmed && !isIncoming && outgoing.has(c.peer);   // 받은 신청 우선, 없으면 내가 보낸 신청
+      const isRequest = isIncoming || isOutgoing;
+      const badge = isConfirmed
+        ? '<span class="inline-block mb-1 px-2.5 py-0.5 rounded-md bg-gradient-to-r from-red-600 to-orange-500 text-white text-[10px] font-extrabold shadow-sm">🎉 룸메 확정 ✓</span>'
+        : isIncoming
+        ? '<span class="inline-block mb-1 px-2 py-0.5 rounded-md bg-red-100 text-red-600 text-[10px] font-bold">룸메 신청이 왔어요</span>'
+        : isOutgoing ? '<span class="inline-block mb-1 px-2 py-0.5 rounded-md bg-red-100 text-red-600 text-[10px] font-bold">룸메 신청을 보냈어요</span>' : '';
+      const cardCls = isConfirmed
+        ? 'bg-gradient-to-br from-red-50 via-white to-orange-50 border-2 border-red-400 shadow-md'
+        : isRequest ? 'bg-rose-50/50 border border-red-200' : 'bg-white border border-slate-200';
       return `
-        <div class="relative rounded-2xl shadow-sm hover:shadow-md transition ${isIncoming ? 'bg-rose-50/50 border border-red-200' : 'bg-white border border-slate-200'}">
+        <div class="relative rounded-2xl shadow-sm hover:shadow-md transition ${cardCls}">
           <button data-peer="${esc(c.peer)}" data-title="${esc(c.title)}" onclick="openThreadFromInbox(this)" class="w-full text-left p-4 pr-14 rounded-2xl">
-            ${isIncoming ? '<span class="inline-block mb-1 px-2 py-0.5 rounded-md bg-red-100 text-red-600 text-[10px] font-bold">룸메 신청이 왔어요</span>' : ''}
+            ${badge}
             <div class="flex items-center gap-2 min-w-0">
               <p class="font-bold text-slate-800 truncate flex-1">${esc(c.title)}</p>
               ${c.unread ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">${c.unread}</span>` : ''}
