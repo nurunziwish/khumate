@@ -1,7 +1,8 @@
 // ================= 1. 탭 전환 기능 =================
-function switchTab(tabName) {
-  if (tabName === 'chatting') setTimeout(renderInbox, 0);   // 메시지함 탭을 열면 최신 목록
-  if (tabName === 'houserule') setTimeout(renderHouseRule, 0);   // 하우스룰: 확정된 룸메의 카드 (matches.js)
+function switchTab(tabName, opts) {
+  const silent = !!(opts && opts.silent);   // true면 탭 화면만 바꾸고 목록 렌더링은 생략
+  if (!silent && tabName === 'chatting') setTimeout(renderInbox, 0);   // 메시지함 탭을 열면 최신 목록
+  if (!silent && tabName === 'houserule') setTimeout(renderHouseRule, 0);   // 하우스룰: 확정된 룸메의 카드 (matches.js)
   const tabs = ['matching', 'chatting', 'houserule'];
   
   tabs.forEach(t => {
@@ -26,11 +27,24 @@ function switchTab(tabName) {
 }
 
 // 새로고침·직접 링크 진입 시 주소의 탭 복원, 주소를 수동으로 바꾸면 해당 탭으로 이동
-function restoreTabFromHash() {
+// 로그인 세션을 확인한 뒤에 렌더링해서, 로그인 전에 목록을 그리다 실패하는 것을 막음
+async function restoreTabFromHash(retry = 0) {
   const t = (location.hash || '').replace('#', '');
-  if (['matching', 'chatting', 'houserule'].includes(t)) switchTab(t);
+  if (!['matching', 'chatting', 'houserule'].includes(t)) return;
+  // Supabase 클라이언트(sb)가 아직 준비되지 않았으면 잠깐 뒤에 다시 시도 (최대 3초)
+  if ((typeof sb === 'undefined' || !sb || !sb.auth) && retry < 30) {
+    return setTimeout(() => restoreTabFromHash(retry + 1), 100);
+  }
+  let loggedIn = false;
+  try {
+    if (sb && sb.auth) {
+      const { data } = await sb.auth.getSession();
+      loggedIn = !!(data && data.session);
+    }
+  } catch (e) { loggedIn = false; }
+  switchTab(t, { silent: !loggedIn });   // 로그아웃 상태면 탭 화면만 열고 렌더링은 하지 않음
 }
-window.addEventListener('hashchange', restoreTabFromHash);
+window.addEventListener('hashchange', () => restoreTabFromHash());
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restoreTabFromHash);
 else restoreTabFromHash();
 
@@ -1077,9 +1091,16 @@ function aiBoxHtml(ai) {
   const adj = ai.adjust > 0 ? `+${ai.adjust}` : `${ai.adjust}`;
   return `
     <div class="bg-red-50/60 border border-red-100 text-slate-700 rounded-xl p-4 text-xs leading-relaxed space-y-2">
-      <p class="font-bold text-red-600">🤖 AI 분석 <span class="font-bold text-slate-500">· 최종 ${ai.final}점</span></p>
-      <p>${esc(ai.summary)}</p>
-      ${ai.analysis ? `<p class="text-slate-600">${esc(ai.analysis)}</p>` : ''}
+      <p class="font-bold text-red-600">🤖 AI 분석</p>
+      <p class="text-[11px] font-bold text-slate-600 bg-white/80 border border-red-100 rounded-lg px-2.5 py-1.5">규칙 ${ai.rule_score ?? '-'}점 · 보정 ${adj}점 · <span class="text-red-600">최종 ${ai.final}점</span></p>
+      <div>
+        <p class="text-[10px] font-bold uppercase tracking-wide text-red-500 mb-0.5">summary</p>
+        <p>${esc(ai.summary)}</p>
+      </div>
+      ${ai.analysis ? `<div>
+        <p class="text-[10px] font-bold uppercase tracking-wide text-red-500 mb-0.5">analysis</p>
+        <p class="text-slate-600">${esc(ai.analysis)}</p>
+      </div>` : ''}
       ${ai.good?.length ? `<p class="font-bold text-slate-600"><span class="text-emerald-600 font-bold">✔ 잘 맞는 점</span> ${ai.good.map(esc).join(' · ')}</p>` : ''}
       ${ai.warn?.length ? `<p class="font-bold text-slate-600"><span class="text-rose-600 font-bold">⚠ 확인해 보세요</span> ${ai.warn.map(esc).join(' · ')}</p>` : ''}
       ${ai.talk?.length ? `<p class="font-bold text-slate-600"><span class="text-red-600 font-bold">💬 맞춰 볼 것</span> ${ai.talk.map(esc).join(' · ')}</p>` : ''}
