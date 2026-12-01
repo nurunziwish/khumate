@@ -388,16 +388,28 @@ const dimValue = (d, a, b) => {
 };
 
 // a, b: answers 객체. 반환: { score(0~100), conflict, good[], warn[], compared(비교한 항목 수) } 또는 null(비교할 항목 부족)
+// 내 답(a)이 이 항목에 비어 있는지 (항목에 속한 질문 중 하나라도 답했으면 '답함')
+const hasAnswer = (ans, keys) => (keys || []).some(k => {
+  const v = ans?.[k];
+  return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
+});
+// 내 답안 중 비어 있는 매칭 항목 수 (0점으로 계산되는 항목 수, 안내문에 씀)
+function emptyDimCount(ans) {
+  return DIMENSIONS.filter(d => Array.isArray(d.uses) && d.uses.length > 0 && !hasAnswer(ans || {}, d.uses)).length;
+}
 function matchScore(a, b) {
   let sum = 0, wsum = 0;
   const items = [];
   for (const d of DIMENSIONS) {
-    const v = dimValue(d, a, b);
-    if (v === null) continue;
+    // 내 답이 비어 있는 항목은 0점(null 취급)으로 계산에 넣음 → 답을 덜 채울수록 점수가 낮아짐
+    const mineEmpty = Array.isArray(d.uses) && d.uses.length > 0 && !hasAnswer(a, d.uses);
+    let v = dimValue(d, a, b);
+    if (mineEmpty) v = 0;
+    else if (v === null) continue;
     // 가중치가 한쪽 답에만 의존하면 순서에 따라 점수가 달라지므로 두 쪽 중 큰 값을 씀 (대칭 보장)
     const w = typeof d.weight === 'function' ? Math.max(d.weight(a), d.weight(b)) : d.weight;
     sum += w * v; wsum += w;
-    items.push({ key: d.key, label: d.label, weight: w, sim: v });
+    items.push({ key: d.key, label: d.label, weight: w, sim: v, empty: mineEmpty });
   }
   if (wsum < MATCH_MIN_WEIGHT) return null;
 
@@ -406,7 +418,7 @@ function matchScore(a, b) {
 
   // 이유: 잘 맞는 점(0.9↑, 가중치 큰 순 3개) / 확인할 점(0.4↓, 손해 큰 순 2개) + 흡연 충돌
   const good = items.filter(i => i.sim >= 0.9).sort((x, y) => y.weight - x.weight).slice(0, 3).map(i => i.label);
-  const warn = items.filter(i => i.sim <= 0.4).sort((x, y) => y.weight * (1 - y.sim) - x.weight * (1 - x.sim)).slice(0, 2).map(i => i.label);
+  const warn = items.filter(i => i.sim <= 0.4 && !i.empty).sort((x, y) => y.weight * (1 - y.sim) - x.weight * (1 - x.sim)).slice(0, 2).map(i => i.label);
   if (conflict) warn.unshift('흡연 조건 충돌');
   return { score: Math.round(raw * 100), conflict, good, warn, compared: items.length };
 }
@@ -459,7 +471,7 @@ function cardFingerprint(post) {
   })));
 }
 
-if (typeof module !== 'undefined') module.exports = { cardFingerprint, cyrb53, MATCH_RULES, DIMENSIONS, MATCH_IGNORED, matchScore, rankMatches, canMatch, checkMatchCoverage, smokingConflict, MATCH_CONFLICT_FACTOR };
+if (typeof module !== 'undefined') module.exports = { cardFingerprint, cyrb53, MATCH_RULES, DIMENSIONS, MATCH_IGNORED, matchScore, rankMatches, canMatch, checkMatchCoverage, smokingConflict, MATCH_CONFLICT_FACTOR, emptyDimCount };
 
 // 카드 보기에서 내 답과 비교: 항목마다 내 허용 범위 안인지, 상대 허용 범위 안인지, 항목 점수
 function matchBreakdown(a, b) {

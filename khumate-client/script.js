@@ -324,7 +324,10 @@ function renderList() {
       rows = listState.ranked;
       text = `${esc(myPost.gender)} · ${esc(myPost.dorm_period)} 조건이 같은 룸메이트 ${rows.length}명을 관련도 높은 순으로 보여드려요.`;
     }
-    parts.push(bannerHtml(`${text} (카드를 누르면 답안을 볼 수 있어요)`));
+    const hiddenNote = listState.hiddenCard ? '내 카드는 비공개라 목록에 올라가 있지 않아요. 공개하면 상대에게도 보여요. ' : '';
+    const emptyN = myPost ? emptyDimCount(myPost.answers || {}) : 0;
+    const zeroNote = emptyN > 0 ? ` 내 답안 중 빈 항목 ${emptyN}개는 0점으로 계산돼서 점수가 낮게 나와요. 카드를 채우면 점수가 정확해져요.` : '';
+    parts.push(bannerHtml(`${hiddenNote}${text}${zeroNote} (카드를 누르면 답안을 볼 수 있어요)`));
     parts.push(...(rows.length
       ? rows.map(r => r.post.user_id === currentUser?.id
           ? cardHtml(r.post, null, false, true)
@@ -360,8 +363,14 @@ async function loadPosts() {
       if (mine && mine.status !== 'published') {
         // 임시저장·보관 중인 카드: 목록과 매칭에서 빠짐 (내 카드 칸에만 보임). 확정된 룸메가 있으면 확정 상태
         const confirmed = await fetchAcceptedMatch(uid);
-        const mode = confirmed ? 'confirmed' : mine.status === 'archived' ? 'archived' : 'draft';
-        state = { mode, browse: await fetchBrowsePosts() };
+        if ((mine.schema_version ?? 0) >= SCHEMA_VERSION) {
+          // 내 카드가 비공개(임시저장·보관)여도 같은 조건 후보는 관련도 순으로 볼 수 있음 (쪽지·신청은 공개 후에만)
+          const candidates = await fetchCandidates(mine);
+          state = { mode: 'matched', hiddenCard: true, ranked: rankMatches(mine, candidates, SCHEMA_VERSION), browse: await fetchBrowsePosts() };
+        } else {
+          const mode = confirmed ? 'confirmed' : mine.status === 'archived' ? 'archived' : 'draft';
+          state = { mode, browse: await fetchBrowsePosts() };
+        }
       } else if (mine && (mine.schema_version ?? 0) >= SCHEMA_VERSION) {
         // 같은 성별·같은 거주 기간만 DB에서 가져와서(하드 필터) 점수로 정렬
         const candidates = await fetchCandidates(mine);

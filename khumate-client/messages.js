@@ -42,8 +42,8 @@ async function hasThread(myId, peerId) {
   return (count ?? 0) > 0;
 }
 
-// 쪽지 보낼 수 있는지: 이미 대화한 상대면 내 카드 공개 여부와 상관없이 가능.
-// 처음 보내는 상대라면 내 카드가 공개 중이어야 함 (기존 규칙)
+// 쪽지 보낼 수 있는지: 원칙은 내 카드가 공개 중이어야 함.
+// 이미 쪽지를 주고받은 상대라면(대화 기록이 있으면) 카드 공개 여부와 상관없이 가능
 async function canMessage(peerId) {
   if (!currentUser || !peerId) return false;
   try {
